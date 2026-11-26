@@ -1,7 +1,8 @@
 # Scouting Liga 3: who steps up from Portugal's third tier?
 
-On the 2023/24 test season, half of the model's top 20 stepped up to Liga 2 or
-higher, twice the rate of ranking by minutes alone.
+In a backtest on 2023/24, 13 of the model's top 20 stepped up to Liga 2 or
+higher, against 4 of 20 when ranking by minutes alone. Model v1 is now frozen;
+its blind test is the 2024/25 season, readable in June 2027.
 
 A model that ranks players of the Portuguese **Liga 3** by their chance of
 reaching a higher level within the next two seasons. It is built only from
@@ -64,9 +65,12 @@ of at least Liga Portugal 2 level:
 - **Only league minutes count.** Cups, youth leagues and continental club
   competitions are excluded, and minutes are counted per club.
 - **The move must be individual: the minutes must come at another club.** A
-  player whose own team was promoted, and who reached 450 minutes only with
-  that team, is left out of the main target (label not observed). Being
-  promoted with your club says little about the individual.
+  player whose own team was promoted (in s+1 or s+2), and who reached 450
+  minutes only with that team, is left out of the main target (label not
+  observed). Being promoted with your club says little about the individual.
+- **Reserve and first team are different clubs.** On the source's games pages a
+  big club's first team has no id and is matched by name; a B or U23 row, which
+  shares the club's name, is never matched by name, so no minute is counted twice.
 
 Two thresholds about half a point either side of the Liga 2 rating are kept as sensitivity
 variants. A player-season with no career data at all in s+1/s+2 counts as 0 and
@@ -76,10 +80,14 @@ is flagged for a sensitivity check.
 
 - **Features** (all from season s or earlier):
   - age (centred, with a squared term);
-  - share of possible team minutes;
+  - share of possible team minutes (whole season of the team; for a player
+    with more than one club in the season, only the team's matches between his
+    first and last squad listing there);
   - team points per game in the first phase;
-  - on-pitch goal difference per 90 relative to the team;
-  - percentile of goals per 90 within the player's position;
+  - on-pitch goal difference per 90 relative to the team (goals in added time
+    ordered correctly);
+  - percentile of goals per 90 within the player's position (goals and minutes
+    from the same matches);
   - a low-minutes flag, with per-90 rates imputed from the training median;
   - position from the starting line-ups (GK/DF/MF/FW/unknown);
   - level in the previous season (professional or foreign / Portuguese senior / youth or no record).
@@ -90,52 +98,59 @@ is flagged for a sensitivity check.
   - (a) minutes only;
   - (b) age + minutes.
 - **Scope.** Non-reserve teams only. Reserve-team players step up about four
-  times as often (38% vs 9%), but mostly through their own club's structure. They
+  times as often (40% vs 9%), but mostly through their own club's structure. They
   are described separately, not modelled.
-- **Temporal and grouped split:**
-  - Test season: 2023/24.
-  - Training seasons: 2021/22 and 2022/23, excluding every player who also
-    appears in 2023/24, so no test player is seen in training.
-  - Cross-validation inside the training set uses GroupKFold by player.
-  - Everything learnt from data (medians, percentiles, scaling) is fitted inside
-    each training fold.
-- **Reading the test set.** The test was read three times, always with the same
-  model, features and C-selection procedure. Each new reading followed a
-  documented fix to the labels, never to the model:
+- **Temporal split ("corrected backtest", 2026-11-26):**
+  - Training season: 2021/22 only. Test season: 2023/24.
+  - A label uses s+1 and s+2, so the training labels (2022/23–2023/24) and the
+    test labels (2024/25–2025/26) do not overlap.
+  - No player is excluded. An earlier design dropped from training every player
+    who also appeared in 2023/24; being in Liga 3 again means not having stepped
+    up, so that selected on the outcome. A player can appear in training
+    (2021/22) and in the test (2023/24) with different seasons.
+  - C is chosen by GroupKFold by player inside 2021/22. Everything learnt from
+    data (medians, percentiles, scaling) is fitted inside each training fold.
+- **Reading the test set.** 2023/24 was read four times, so it is no longer a
+  blind test:
   1. Calendar-year seasons (Brazil, the USA, Scandinavia, ...) were not matched
      to s+1/s+2.
   2. The source's per-club games page ignores the club filter, so league minutes
      were mixing clubs, cups and youth leagues.
   3. The destination rule changed from a hand-made country/tier grouping to the
      Opta league ratings.
+  4. A code review led to fixes in minutes, features and labels, and to the
+     training design above. This fourth reading is reported as a corrected
+     backtest, not as an unbiased estimate.
 
-  The third reading is final, and the test set is closed: the evaluation script
-  refuses to run again.
+  The blind test is the **2024/25** season (see "Model v1 and the blind test").
 
 ## Results (aggregated)
 
-**Test season 2023/24:** 574 non-reserve players, of whom 48 (8.4%) stepped up
-individually. The training set had 820 player-seasons with 97 positives.
+**Corrected backtest on 2023/24:** 571 non-reserve players, of whom 48 (8.4%)
+stepped up individually. The training set (2021/22) had 592 player-seasons with
+58 positives.
 
 | Model | PR-AUC | ROC-AUC | Precision top 20 | Precision top 50 |
 |---|---|---|---|---|
-| (a) minutes only | 0.19 | 0.73 | 25% | 18% |
-| (b) age + minutes | 0.24 | 0.81 | 35% | 28% |
-| **full model** | **0.40** | **0.84** | **50%** | **36%** |
+| (a) minutes only | 0.20 | 0.76 | 20% | 24% |
+| (b) age + minutes | 0.27 | 0.83 | 30% | 28% |
+| **full model** | **0.45** | **0.86** | **65%** | **42%** |
 
-Half of the model's top 20 stepped up, twice the rate of ranking by playing time
-alone. The base rate is 8%.
+13 of the model's top 20 stepped up, against 4 of 20 when ranking by playing
+time alone. The base rate is 8%. The third reading, before the fixes and with the
+old training design, gave PR-AUC 0.40 and 50% in the top 20.
 
 <img src="reports/figures/d_precision_top20_test.png" width="420"> <img src="reports/figures/a_step_up_by_minutes_quartile.png" width="420">
 
 Playing time is the strongest single signal. At equal minutes, age matters a
 lot: the predicted probability for a player with 80% of the minutes falls from
-about 39% at 20 to 14% at 28.
+about 45% at 20 to 13% at 28.
 
 <img src="reports/figures/b_probability_by_age.png" width="420"> <img src="reports/figures/c_step_up_reserve_teams.png" width="420">
 
 **Out of sample, 2025/26 → 2026/27 (partial, descriptive).** The final model was
-retrained on all three labelled seasons (1,783 player-seasons, 165 positives).
+retrained, with the same rule, on all three labelled seasons (1,771
+player-seasons, 165 positives, no player excluded).
 It was then used to rank the 579 non-reserve players of 2025/26, a season it had
 never seen.
 
@@ -150,10 +165,10 @@ is a partial check:
 
 ## Limitations
 
-- **Small sample.** Three labelled seasons and 48 positives in the test. A top-20
-  precision of 50% means 10 players, so the uncertainty is wide.
-- **Not a single blind read.** The test was read three times. The model never
-  changed, but the labels did, and the reasons are documented above.
+- **Small sample.** Three labelled seasons, 58 positives in training and 48 in
+  the test. A top-20 precision of 65% means 13 players, so the uncertainty is wide.
+- **Not a blind read.** 2023/24 was read four times and decisions were taken
+  after seeing results. The unbiased read will be the 2024/25 blind test.
 - **One ratings snapshot.** League ratings come from a single Opta snapshot
   (2026/27 season) applied to destinations from 2022/23 onwards. League
   strength moves over time.
@@ -161,16 +176,30 @@ is a partial check:
   and minutes abroad depend on how the source records each league.
 - **450 minutes is a low bar.** It means the player reached the level, not that
   he became established there.
-- **Calibration.** The model ranks well but is over-confident at the top: the
-  top test decile averaged 0.60 predicted vs 0.35 observed. Read the scores as a
-  ranking, not as probabilities.
+- **Calibration.** In the backtest the top decile averaged 0.45 predicted vs
+  0.40 observed. Read the scores as a ranking, not as probabilities.
 - **Feature limits.**
   - Match-sheet data only: no event data, no physical or video information.
   - Position comes from line-ups. 2021/22 sheets have no tactical view, so that
-    season uses the profile position.
+    season uses the profile position, read in November 2026: strictly, later
+    information than the season (training only; the test and ranked seasons
+    have line-up positions).
 - **Not modelled:**
   - reserve (B) team players;
-  - the 2024/25 season (not collected).
+  - the 2024/25 season (the blind test: not collected or labelled before June 2027).
+
+## Model v1 and the blind test
+
+- **Model v1 is frozen** (2026-11-26) at the commit tagged `modelo-v1`:
+  features, target rule, population, training procedure and league snapshot
+  stay as they are until the blind test has been read.
+- **Blind test: 2024/25.** Its label needs 2025/26 and 2026/27, complete in
+  June 2027. Its labels must not be built or looked at before 1 June 2027
+  (`BLIND_TEST_OPENS` in `src/scouting/model.py`); `build_target.py` leaves
+  2024/25 out while `blind_test_locked()` is true.
+- **In June 2027** model v1, unchanged, is trained on 2021/22–2023/24 and read
+  **once** on 2024/25. Only then does 2024/25 join the training and any change
+  (a v2) get evaluated.
 
 ## How to run it
 
@@ -213,7 +242,7 @@ python scripts/feature_signal.py
 ```bash
 python scripts/train_cv.py                           # cross-validation report
 python scripts/cv_checks.py                          # fold comparison and calibration
-python scripts/evaluate_test.py                      # one-time test evaluation
+python scripts/evaluate_test.py                      # backtest on 2023/24 (refuses to overwrite its report)
 ```
 
 **4. Ranking, destinations, figures**

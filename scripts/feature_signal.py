@@ -69,8 +69,8 @@ def main() -> int:
     pop = training_population(df)
     base = 100 * pop["subiu_individual"].mean()
     lines = ["# Sinal das features candidatas", "",
-             f"População: equipas não-B, {', '.join(TRAIN_SEASONS)}, sem jogadores que aparecem em "
-             f"{TEST_SEASON}, subiu_individual observado. n = {len(pop)}, positivos = "
+             f"População (treino do backtest): equipas não-B, {', '.join(TRAIN_SEASONS)}, sem exclusão "
+             f"de jogadores (teste: {TEST_SEASON}), subiu_individual observado. n = {len(pop)}, positivos = "
              f"{int(pop['subiu_individual'].sum())}, taxa base = {base:.1f}%.", ""]
     for col in NUMERIC + CATEGORICAL:
         t = rate_table(pop, col)

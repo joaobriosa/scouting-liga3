@@ -131,10 +131,14 @@ def build_appearance_row(m: dict, e: LineupEntry, goal_rows: list[dict]) -> dict
     kinds = {ev.kind for ev in e.events}
     on_pitch = e.started or "sub_in" in kinds
     has_red = "red" in kinds
+    subbed_off = "sub_out" in kinds
     # A substitution or on-pitch red card without a minute ("n/d") makes the
-    # player's minutes unknown; we flag it instead of guessing.
+    # player's minutes unknown; we flag it instead of guessing. A red card
+    # after being substituted is shown on the bench (a sent-off player cannot
+    # be substituted afterwards), so its missing minute does not matter.
     minutes_unknown = on_pitch and any(
-        ev.minute is None for ev in e.events if ev.kind in ("sub_in", "sub_out", "red")
+        ev.minute is None for ev in e.events
+        if ev.kind in ("sub_in", "sub_out") or (ev.kind == "red" and not subbed_off)
     )
     if minutes_unknown:
         minute_in = minute_out = played = None
@@ -148,6 +152,7 @@ def build_appearance_row(m: dict, e: LineupEntry, goal_rows: list[dict]) -> dict
     red_off_pitch = has_red and (
         not on_pitch
         or (red_min is not None and out_min is not None and red_min > out_min)
+        or (red_min is None and subbed_off)
     )
     # Which exit ended the stint, to keep its raw added time.
     if minute_out is None:
@@ -178,9 +183,12 @@ def build_appearance_row(m: dict, e: LineupEntry, goal_rows: list[dict]) -> dict
         "minute_out_added": out_add_final,
         "minutes_played": played,
         "minutes_unknown": minutes_unknown,
+        # Left before the final whistle (substituted, or sent off on the pitch):
+        # used to order goals in added time for the on-pitch +/-.
+        "left_early": on_pitch and (subbed_off or (has_red and not red_off_pitch)),
         # Sent off while on the pitch, minute "n/d": the match is left out of
         # this player's share of team minutes (numerator and denominator).
-        "red_minute_unknown": has_red and on_pitch and red_min is None,
+        "red_minute_unknown": has_red and on_pitch and red_min is None and not subbed_off,
         "goals": goals,
         # A second-yellow red counts as two yellows plus the red card.
         "yellow_cards": sum(1 for ev in e.events if ev.kind == "yellow")

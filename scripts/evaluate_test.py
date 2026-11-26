@@ -1,9 +1,10 @@
-"""Evaluation on the test season (2023/24). The test is now CLOSED: this was
-the third and last reading (owner, 2026-11-14). The script refuses to run if
+"""Evaluation on the test season (2023/24): reading 4, "backtest corrigido"
+(owner, 2026-11-26). The 2023/24 test is not blind any more (decisions taken
+after the earlier readings). The script refuses to run if
 reports/test_report.md already exists.
 
-Final model: c) L2 logistic regression, C chosen by the same inner GroupKFold
-procedure on the whole training set, fitted on the whole training set. a) and
+Final model: c) L2 logistic regression, trained on 2021/22 only (no player
+excluded), C chosen by GroupKFold by player within 2021/22. a) and
 b) are fitted the same way for comparison. Sensitivity analyses (Opta
 sensitivity thresholds, without player-seasons with no future data) refit the
 models on the training labels of that variant.
@@ -37,28 +38,38 @@ PREVIOUS = [  # (label, predictions file, C used)
      config.PROCESSED_DIR / "test_predictions_leitura1.parquet", 3.0),
     ("leitura 2: grupos A/B/C, ano civil corrigido, minutos sem filtro de clube",
      config.PROCESSED_DIR / "test_predictions_leitura2.parquet", 1.0),
+    ("leitura 3: Opta, ano civil corrigido, minutos por clube; treino 2021/22 + 2022/23 sem jogadores do teste",
+     config.PROCESSED_DIR / "test_predictions_leitura3.parquet", 3.0),
 ]
-READINGS_NOTE = """## Três leituras do teste
+READINGS_NOTE = """## Quatro leituras do teste
 
-O teste foi lido três vezes, sempre com o **mesmo modelo e o mesmo procedimento**
-(c: regressão logística L2, mesmas features, C escolhido só no treino pelo mesmo
-GroupKFold interno). Nenhuma feature, hiperparâmetro ou modelo foi alterado com
-base no teste. As leituras 2 e 3 devem-se a **erros nas etiquetas** (e, na 3, à
-nova definição de destino aprovada pelo dono do projeto), não a ajustes do modelo.
+As leituras 1 a 3 usaram o mesmo modelo e o mesmo procedimento (c: regressão
+logística L2, mesmas features, C escolhido só no treino), com treino em
+2021/22 + 2022/23 sem os jogadores que aparecem em 2023/24. As leituras 2 e 3
+deveram-se a erros nas etiquetas (e, na 3, à nova regra de destino Opta).
 
-1. **Leitura 1** (`reports/test_report_leitura1.md`): etiquetas com grupos A/B/C.
-   Erro encontrado ao rever o top 20: as linhas de carreira com época em ano civil
-   ("2025": Brasil, EUA, Escandinávia, ...) não eram associadas a s+1/s+2.
-2. **Leitura 2** (`reports/test_report_leitura2.md`): épocas em ano civil corrigidas
-   (Y -> Y/Y+1; linhas de outros países com rótulo de ano -> época do `epoca_id`).
-   Erro encontrado depois, ao analisar o grupo B: a página de jogos do zerozero
-   ignora o filtro de clube, por isso os minutos de liga de cada destino somavam
-   todos os clubes da época (incluindo a Liga 3) e ligas sub-23 e taças.
-3. **Leitura 3** (este relatório, a última; o teste fica fechado): minutos de liga
-   por clube a partir da lista de jogos, sem Liga Next Gen, taças e competições
-   continentais; e a regra de destino passa a ser o Opta Power Rankings (liga com
-   rating médio >= Liga Portugal 2; snapshot de 13/11/2026), em vez dos
-   grupos A/B/C. As três correções entraram juntas.
+1. **Leitura 1** (`reports/test_report_leitura1.md`): etiquetas com grupos A/B/C;
+   épocas em ano civil não associadas a s+1/s+2 (erro).
+2. **Leitura 2** (`reports/test_report_leitura2.md`): ano civil corrigido; os minutos
+   de liga ainda somavam todos os clubes da época (a página de jogos ignora o
+   filtro de clube).
+3. **Leitura 3** (`reports/test_report_leitura3.md`): minutos por clube, sem Liga
+   Next Gen, taças e competições continentais; regra de destino Opta (>= Liga Portugal 2).
+4. **Leitura 4** (este relatório): **backtest corrigido** (dono, 2026-11-26).
+   - Correções da revisão de 2026-11-26 (fase A): % de minutos de quem mudou de
+     clube na época, subida com a própria equipa também em s+2, minutos da
+     equipa B separados da equipa principal, +/- com descontos, golos por 90.
+   - Novo desenho: treino **só em 2021/22**, teste em 2023/24, **sem excluir
+     jogadores**. A etiqueta de 2021/22 usa 2022/23-2023/24 e a de 2023/24 usa
+     2024/25-2025/26: as janelas deixam de se sobrepor. A exclusão antiga (quem
+     está na Liga 3 em 2023/24) selecionava pelo desfecho. Um jogador pode estar no
+     treino (2021/22) e no teste (2023/24) com épocas diferentes. C escolhido por
+     GroupKFold por jogador dentro de 2021/22.
+
+**O teste já não é cego.** As decisões das leituras 2 a 4 (regra Opta, correções
+de etiquetas, revisão de código, novo desenho de treino) foram tomadas depois de
+ver resultados do teste. A leitura 4 é um backtest com o desenho corrigido, não
+uma estimativa imparcial do erro. O teste cego passa a ser a época 2024/25.
 """
 
 
@@ -144,11 +155,13 @@ def main() -> int:
                 r = pd.read_parquet(path)
                 r = r[r["y_main"].notna()]
                 rows.append({"leitura": f"{label} (C = {c})"} | metric_row(n, r["y_main"], r[f"p_{n[:1]}"]))
-        rows.append({"leitura": f"leitura 3: Opta, ano civil corrigido, minutos por clube (C = {final_C})"}
+        rows.append({"leitura": f"leitura 4: backtest corrigido, treino só 2021/22 sem exclusões (C = {final_C})"}
                     | metric_row(n, main_t["y_main"], main_t[f"p_{n[:1]}"]))
 
-    lines = ["# Avaliação no teste (2023/24) — leitura 3 (final)", "", READINGS_NOTE, "",
-             "## As três leituras lado a lado", "", md(pd.DataFrame(rows)), "",
+    lines = ["# Avaliação no teste (2023/24) — leitura 4 (backtest corrigido; o teste já não é cego)", "",
+             READINGS_NOTE, "",
+             "## As quatro leituras lado a lado", "",
+             "Cada leitura com as suas etiquetas e as suas previsões, guardadas na altura.", "", md(pd.DataFrame(rows)), "",
              f"Modelo c): C = {final_C} (escolhido no treino pelo mesmo procedimento). "
              f"Treino: n = {len(train)}, positivos = {int(train[TARGET].sum())}. Teste: equipas não-B de "
              f"2023/24 com `{TARGET}` observado, n = {len(main_t)}, positivos = {int(main_t['y_main'].sum())} "

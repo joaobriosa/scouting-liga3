@@ -4,9 +4,10 @@ season (2025/26) to produce a scouting ranking.
     python scripts/rank_season.py                 # reports/ranking_2025_26.md
     python scripts/rank_season.py --destinations  # + 2026/27 destinations of the top 30 (descriptive)
 
-Training: non-B player-seasons of 2021/22-2023/24 with subiu_individual
-observed (test season closed; no player is held out now). C chosen by the same
-inner GroupKFold procedure. The ranking shows the percentile of the score
+Training: same procedure as the backtest (scouting.model.model_population):
+non-B player-seasons of every labelled season (2021/22-2023/24) with
+subiu_individual observed, no player excluded; C chosen by the same
+GroupKFold by player. The ranking shows the percentile of the score
 within the ranked season (non-B), not the probability.
 
 The 2026/27 destinations section is descriptive only: it is computed after
@@ -23,7 +24,7 @@ import pandas as pd
 
 from scouting import config
 from scouting.http import PageError
-from scouting.model import LABELLED_SEASONS, TARGET
+from scouting.model import LABELLED_SEASONS, TARGET, model_population
 from scouting.parsing.zerozero import in_main_squad, parse_edition_teams, parse_team_season
 from scouting.report import write_main
 from scouting.sources import zerozero as zz
@@ -45,9 +46,9 @@ log = logging.getLogger("rank")
 
 
 def train_final(df: pd.DataFrame):
-    train = df[df["season"].isin(LABELLED) & ~df["is_b_team"].astype(bool)
-               & df["target_observed_individual"].astype(bool)].copy().reset_index(drop=True)
-    train[TARGET] = train[TARGET].astype(int)
+    # Same procedure as the backtest (model_population, C by GroupKFold by
+    # player), on every labelled season.
+    train = model_population(df, LABELLED)
     C = choose_C(train, train[TARGET], train["player_source_id"], ALL)
     return logit(ALL, C).fit(train, train[TARGET]), C, train
 

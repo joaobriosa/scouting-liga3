@@ -7,14 +7,16 @@ Rule (owner, 2026-11-14), league minutes summed over s+1 and s+2:
   subiu = 1 if >= 450 league minutes in I Liga, Liga 2 or a foreign league
   whose Opta Power Rankings average rating is >= the rating of Liga Portugal 2
   (config/opta_leagues.toml, single snapshot 2026-11-13); otherwise 0.
-  Leagues without a rating or without a mapping count as below. There are no
+  Leagues without a rating or without a mapping count as below (owner,
+  2026-11-26), and build_target.py lists them in the log. There are no
   exclusions for subiu (the old group B is gone).
 A player-season with no career row at all in s+1 and s+2 gets subiu = 0;
 has_future_data = False flags it for the sensitivity analysis.
 
 subiu_individual: same rule, counting only clubs different from the player's
 Liga 3 team(s) in season s (a B team and its first team are different teams).
-promoted_with_team: one of his Liga 3 teams in s plays Liga 2 / I Liga in s+1.
+promoted_with_team: one of his Liga 3 teams in s plays Liga 2 / I Liga in s+1
+or s+2.
 A player who went up with his own team and played >= 450 league minutes there
 (Liga 2 / I Liga), without reaching 450 elsewhere, gets subiu_individual = NA
 and target_observed_individual = False.
@@ -81,8 +83,19 @@ def _page_league(r) -> str | None:
     if not path.exists():
         return None
     per_club = club_league_minutes(path.read_text(encoding="utf-8"), int(r.club_source_id),
-                                   getattr(r, "club", None))
+                                   club_name_for_lookup(r))
     return max(per_club, key=per_club.get) if per_club else None
+
+
+def club_name_for_lookup(r) -> str | None:
+    """Club name used to match slug-only first-team links on a games page:
+    only for first-team career rows (no squad label). A B / U23 row shares
+    the first team's name ("FC Porto" [B]) and must never match by name."""
+    squad = getattr(r, "squad", None)
+    if isinstance(squad, str) and squad.strip():
+        return None
+    club = getattr(r, "club", None)
+    return club if isinstance(club, str) else None
 
 
 def destination_rows(player_seasons: pd.DataFrame, career: pd.DataFrame,
@@ -117,6 +130,34 @@ def destination_rows(player_seasons: pd.DataFrame, career: pd.DataFrame,
     return fut
 
 
+def _foreign_played(dest: pd.DataFrame) -> pd.Series:
+    return dest["pt_tier"].isna() & dest["country"].ne("PT") & dest["matches"].gt(0)
+
+
+def foreign_without_league(dest: pd.DataFrame) -> pd.DataFrame:
+    """Foreign rows (matches > 0) whose league is unknown: no team page and no
+    cached games page. They count as below; for countries without team pages
+    the games page is only requested for rows already rated, so these rows
+    never get a league by themselves (fix with a club override)."""
+    d = dest[_foreign_played(dest) & dest["league"].isna() & dest["opta_rating"].isna()]  # override wins
+    return (d.groupby(["country", "club", "club_source_id"], dropna=False, as_index=False)
+            .agg(rows=("matches", "size"), matches=("matches", "sum"),
+                 player_seasons=("player_source_id", "nunique"))
+            .sort_values("matches", ascending=False).reset_index(drop=True))
+
+
+def unrated_leagues(dest: pd.DataFrame) -> pd.DataFrame:
+    """Foreign destination leagues (known league, matches > 0) without an Opta
+    rating: not in [map] or [ratings] of config/opta_leagues.toml. They count
+    as below (owner, 2026-11-26) and are listed so the decision is visible."""
+    d = dest[_foreign_played(dest) & dest["league"].notna() & dest["opta_rating"].isna()]
+    return (d.groupby(["country", "league"], as_index=False)
+            .agg(rows=("matches", "size"), matches=("matches", "sum"),
+                 player_seasons=("player_source_id", "nunique"),
+                 clubs=("club", lambda c: ", ".join(sorted(set(map(str, c)))[:4])))
+            .sort_values("matches", ascending=False).reset_index(drop=True))
+
+
 def rows_needing_minutes(dest: pd.DataFrame) -> pd.DataFrame:
     """Rows whose league minutes are needed: PT and rated foreign rows of
     player-seasons with >= 5 such matches."""
@@ -141,7 +182,7 @@ def league_minutes(r) -> int | None:
     if not path.exists():
         return None
     html = path.read_text(encoding="utf-8")
-    per_club = club_league_minutes(html, int(r.club_source_id), getattr(r, "club", None))
+    per_club = club_league_minutes(html, int(r.club_source_id), club_name_for_lookup(r))
     if per_club is not None:
         return sum(per_club.values())
     rows = parse_player_games_summary(html)
@@ -200,11 +241,13 @@ def build_target(player_season_minutes: pd.DataFrame, dest: pd.DataFrame,
     out["n_future_rows"] = out["n_future_rows"].fillna(0).astype(int)
     out["has_future_data"] = out["n_future_rows"].gt(0)
 
-    # promoted_with_team: a Liga 3 team of season s is in Liga 2 / I Liga in s+1.
+    # promoted_with_team: a Liga 3 team of season s is in Liga 2 / I Liga in
+    # s+1 or in s+2 (the target window), so going up with the own team in s+2
+    # is treated like going up in s+1.
     pt = pt_league_teams()
     pt_set = set(zip(pt["future"], pt["club_source_id"]))
     out["promoted_with_team"] = [
-        any((next_season(s, 1), t) in pt_set for t in tids)
+        any((next_season(s, k), t) in pt_set for t in tids for k in (1, 2))
         for s, tids in zip(out["season"], out["liga3_team_ids"])
     ]
     went_up_with_team = out["promoted_with_team"] & (out["minutes_pt_own_club"] >= THRESHOLD_MINUTES)

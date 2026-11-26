@@ -81,7 +81,8 @@ def main() -> int:
         log.info("%s: %d rows -> %s", name, len(df), out.relative_to(config.PROJECT_ROOT))
 
     season = build_player_season_minutes(
-        tables["matches"], tables["appearances"], tables["players"], tables["calendar"]
+        tables["matches"], tables["appearances"], tables["players"], tables["calendar"],
+        career=tables["player_career"],
     )
     config.PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
     out = config.PROCESSED_DIR / "player_season_minutes.parquet"

@@ -27,7 +27,7 @@ from scouting.destinations import (
     load_leagues_config,
 )
 from scouting.http import PageError
-from scouting.model import LABELLED_SEASONS
+from scouting.model import BLIND_TEST_OPENS, BLIND_TEST_SEASON, LABELLED_SEASONS, blind_test_locked
 from scouting.parsing.zerozero import parse_team_season
 from scouting.sources import zerozero as zz
 from scouting.target import (
@@ -37,9 +37,11 @@ from scouting.target import (
     build_target,
     load_opta,
     destination_rows,
+    foreign_without_league,
     games_cache_key,
     pt_league_teams,
     rows_needing_minutes,
+    unrated_leagues,
 )
 
 log = logging.getLogger("target")
@@ -191,9 +193,25 @@ def main(argv=None) -> int:
             log.info("Network requests made in this run: %d", client.requests_made)
         return 0
 
+    labelled = dest[dest["season"].isin(LABELLED_SEASONS)]
+    no_league = foreign_without_league(labelled)
+    if len(no_league):
+        log.warning("%d foreign clubs (%d matches) without a league: no team page and no games page "
+                    "(counted as below; add a club override in config/opta_leagues.toml if it matters):\n%s",
+                    len(no_league), int(no_league["matches"].sum()), no_league.head(40).to_string())
+    unrated = unrated_leagues(labelled)
+    if len(unrated):
+        log.warning("%d foreign leagues without an Opta rating (counted as below):\n%s",
+                    len(unrated), unrated.to_string())
+
     classified.to_parquet(config.INTERIM_DIR / "foreign_destinations.parquet", index=False)
     dest.to_parquet(config.INTERIM_DIR / "destination_rows.parquet", index=False)
     target = build_target(ps, dest, opta)
+    if blind_test_locked() and target["season"].eq(BLIND_TEST_SEASON).any():
+        n = int(target["season"].eq(BLIND_TEST_SEASON).sum())
+        log.warning("%d player-seasons of %s left out: blind test, labels hidden until %s",
+                    n, BLIND_TEST_SEASON, BLIND_TEST_OPENS)
+        target = target[target["season"].ne(BLIND_TEST_SEASON)].reset_index(drop=True)
     if target.attrs.get("missing_minutes_pages"):
         log.info("%d games pages not cached (skipped by the staged rules, or unavailable)", target.attrs["missing_minutes_pages"])
     out = config.PROCESSED_DIR / "target.parquet"

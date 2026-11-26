@@ -22,18 +22,42 @@ def age_at_season(birth_date: pd.Series, season: pd.Series) -> pd.Series:
     return ((ref - pd.to_datetime(birth_date)).dt.days / 365.25).round(2)
 
 
+def _time_key(minute: pd.Series, added) -> pd.Series:
+    """Match time as a sortable number: minute + added/100 ("90+3" -> 90.03)."""
+    minute = pd.to_numeric(minute, errors="coerce").astype(float)
+    if added is None:
+        return minute
+    return minute + pd.to_numeric(added, errors="coerce").fillna(0).astype(float) / 100
+
+
 def on_pitch_goals(matches: pd.DataFrame, appearances: pd.DataFrame,
                    goals: pd.DataFrame) -> pd.DataFrame:
     """Goals for and against the player's team while he was on the pitch,
-    per player, season and team. A goal at minute m counts if minute_in < m <=
-    minute_out (minute_in = 0 for starters). Appearances with unknown minutes
-    are left out of both the goals and the minutes."""
-    a = appearances[~appearances["unused_sub"] & ~appearances["minutes_unknown"].astype(bool)]
-    a = a[["match_id", "team_id", "player_source_id", "minute_in", "minute_out", "minutes_played"]]
+    per player, season and team. A goal at time t counts if in < t <= out
+    (in = 0 for starters), where times include added time: "90+3" comes
+    after "90" and before "90+4". A player who stayed until the final whistle
+    (no sub-out, no on-pitch red) is on the pitch for every goal of added
+    time. Appearances with unknown minutes are left out of both the goals and
+    the minutes."""
+    a = appearances[~appearances["unused_sub"] & ~appearances["minutes_unknown"].astype(bool)].copy()
+    for c in ("minute_in_added", "minute_out_added"):
+        if c not in a:
+            a[c] = None
+    if "left_early" not in a:
+        # Old tables: an exit at the match length without added time is the final whistle.
+        length = a["match_id"].map(matches.set_index("match_id")["match_length"]) \
+            if "match_length" in matches else 90
+        a["left_early"] = ~(a["minute_out"].eq(length) & a["minute_out_added"].isna())
+    a["t_in"] = _time_key(a["minute_in"], a["minute_in_added"])
+    a["t_out"] = _time_key(a["minute_out"], a["minute_out_added"]).where(
+        a["left_early"].astype(bool), float("inf"))
+    a = a[["match_id", "team_id", "player_source_id", "t_in", "t_out", "minutes_played"]]
     a = a.merge(matches[["match_id", "season", "home_team_id", "away_team_id"]], on="match_id")
-    g = goals[["match_id", "minute", "scoring_team_id"]].dropna(subset=["minute"])
+    g = goals[["match_id", "minute", "scoring_team_id"]
+              + (["added_time_minute"] if "added_time_minute" in goals else [])].dropna(subset=["minute"])
+    g = g.assign(t_goal=_time_key(g["minute"], g.get("added_time_minute")))
     x = a.merge(g, on="match_id", how="left")
-    on = (x["minute"] > x["minute_in"]) & (x["minute"] <= x["minute_out"])
+    on = (x["t_goal"] > x["t_in"]) & (x["t_goal"] <= x["t_out"])
     x["gf"] = (on & (x["scoring_team_id"] == x["team_id"])).astype(int)
     x["ga"] = (on & x["scoring_team_id"].notna() & (x["scoring_team_id"] != x["team_id"])).astype(int)
     per_app = x.groupby(["player_source_id", "season", "team_id", "match_id"], as_index=False).agg(
@@ -135,6 +159,7 @@ def build_features(ps: pd.DataFrame, matches: pd.DataFrame, appearances: pd.Data
         full_matches=("full_matches", "sum"),
         captain_count=("captain_count", "sum"),
         goals=("goals", "sum"),
+        goals_known_minutes=("goals_known_minutes", "sum"),
         team_ppg_x_min=("team_ppg_x_min", "sum"),
         w=("w", "sum"),
     )
@@ -144,7 +169,9 @@ def build_features(ps: pd.DataFrame, matches: pd.DataFrame, appearances: pd.Data
     u["full_match_rate"] = (u["full_matches"] / u["team_matches"]).round(3)
     u["captain_rate"] = (u["captain_count"] / u["starts"].where(u["starts"] > 0)).round(3)
     enough = u["minutes"] >= MIN_MINUTES_RATE
-    u["goals_per90"] = (90 * u["goals"] / u["minutes"]).where(enough).round(3)
+    # Goals and minutes from the same matches (matches with unknown minutes
+    # are out of both).
+    u["goals_per90"] = (90 * u["goals_known_minutes"] / u["minutes"]).where(enough).round(3)
     # Team strength, weighted by the player's minutes if he played for two teams.
     u["team_points_per_game_phase1"] = (u["team_ppg_x_min"] / u["w"]).round(3)
     # rel_gd90: on-pitch goal difference per 90 minus the team's goal

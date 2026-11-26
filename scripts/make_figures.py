@@ -7,7 +7,7 @@ Carousel order (slide number in the corner):
 1) e: 2026/27 partial step-up rate by score decile (Liga 3 2025/26, non-B; from
    data/processed/destinations_2026_27.parquet, same population as the report);
 2) d: precision in the top 20 of the test (2023/24): c) vs. age + minutes vs.
-   minutes only, with the random baseline (test_predictions.parquet, reading 3);
+   minutes only, with the random baseline (test_predictions.parquet, reading 4: backtest corrigido);
 3) a: step-up rate by quartile of % of team minutes;
 4) b: predicted probability by age for a player with 80% of the minutes
    (final model c), averaged over the training players: the age effect at
@@ -199,9 +199,10 @@ def main() -> int:
     t = t[t["y_main"].notna()]
     vals = [precision_at_k(t["y_main"], t[c], 20) for c in ("p_a", "p_b", "p_c")]
     base = t["y_main"].mean()
-    fig, ax = figure(2, "Half of the model's top 20 stepped up",
-                     f"By chance: {pct(base)}. Test season 2023/24, never seen by the model "
-                     "(non-reserve teams).", below=0.11)
+    # Title from the value (it was hard-coded "Half" for reading 3).
+    fig, ax = figure(2, f"{round(20 * vals[2])} of the model's top 20 stepped up",
+                     f"By chance: {pct(base)}. Backtest on 2023/24, a season left out of training "
+                     "(trained on 2021/22; non-reserve teams).", below=0.11)
     bars(ax, ["Minutes\nonly", "Age +\nminutes", "Full\nmodel"], vals, [MUTED, MUTED, FOCUS])
     ax.set_xlim(-0.6, 3.3)
     guide(ax, base, f"by chance\n{pct(base)}", -0.5, 2.42, 2.5, va="center")
@@ -228,7 +229,8 @@ def main() -> int:
                       for a in ages])
     p = {a: probs[np.argmin(abs(ages - a))] for a in (20, 24, 28)}
     print(f"age: p20/p28 = {p[20] / p[28]:.2f}")
-    fig, ax = figure(4, "At 20, almost 3× the chance of a 28-year-old",
+    ratio_age = f"{p[20] / p[28]:.1f}"  # was hard-coded "almost 3×"
+    fig, ax = figure(4, f"At 20, {ratio_age}× the chance of a 28-year-old",
                      "Same minutes (starter, 80%): probability of stepping up predicted by the model.",
                      below=0.11)
     ax.plot(ages, probs, color=FOCUS, linewidth=6, solid_capstyle="round")

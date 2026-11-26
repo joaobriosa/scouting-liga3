@@ -1,5 +1,6 @@
-"""Cross-validation of the main model on the training set only (the test
-season 2023/24 is not touched). GroupKFold by player, 5 folds.
+"""Cross-validation of the main model on the training set only (2021/22,
+backtest corrigido; the test season 2023/24 is not touched). GroupKFold by
+player, 5 folds.
 
     python scripts/feature_signal.py   # writes data/processed/features.parquet
     python scripts/train_cv.py         # reports/cv_report.md
@@ -27,6 +28,7 @@ from scouting import config
 from scouting.target import load_opta, threshold_suffix
 from scouting.model import (
     TARGET,
+    TRAIN_SEASONS,
     with_target_variant,
     FoldFeatures,
     group_folds,
@@ -148,7 +150,8 @@ def main() -> int:
     df = pd.read_parquet(config.PROCESSED_DIR / "features.parquet")
     pop = training_population(df)
     lines = ["# Validação cruzada (só treino)", "",
-             f"População: equipas não-B, 2021/22 + 2022/23, sem jogadores que aparecem em 2023/24, "
+             f"População (treino do backtest corrigido): equipas não-B, {', '.join(TRAIN_SEASONS)}, "
+             "sem exclusão de jogadores, "
              f"alvo `{TARGET}` observado. n = {len(pop)}, positivos = {int(pop[TARGET].sum())} "
              f"({100 * pop[TARGET].mean():.1f}%). GroupKFold por jogador, 5 folds. "
              "PR-AUC, ROC-AUC e precisão no top 50 calculadas sobre as previsões fora-do-fold juntas.", ""]
@@ -165,7 +168,7 @@ def main() -> int:
                                for t in load_opta()["meta"]["sensitivity_thresholds"]],
                              ("sem os jogador-épocas sem dados futuros", "", True)):
         sens = training_population(with_target_variant(df, sfx))
-        if drop:  # after the test-player exclusion, so no test player leaks in
+        if drop:
             sens = sens[sens["has_future_data"].astype(bool)].reset_index(drop=True)
         _, t2 = run(sens)
         lines += [f"## Sensibilidade: {label}", "", md(t2), ""]

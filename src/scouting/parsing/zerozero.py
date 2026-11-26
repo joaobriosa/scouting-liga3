@@ -467,7 +467,8 @@ def parse_player_career(html: str, player_id: int) -> list[dict]:
 # Team page for one season ("Resumo" table: competitions played)
 # --------------------------------------------------------------------------
 CUP_RE = re.compile(
-    r"(\b(cup|copa|taça|taca|coupe|coppa|pokal|beker|kupa|kupası|puchar|kypello|trophy|"
+    # \w*kupa: also "Superkupa" (Bulgarian, Serbian, Croatian super cups).
+    r"(\b(cup|copa|taça|taca|coupe|coppa|pokal|beker|\w*kupa|kupası|puchar|kypello|trophy|"
     r"supercopa|supercup|supertaça|shield|troféu|trofeo|play-?offs?)\b"
     r"|uefa|champions league|europa league|conference league|libertadores|sudamericana|"
     r"concacaf|\bafc\b)",
@@ -627,7 +628,10 @@ def club_league_minutes(html: str, club_id: int, club_name: str | None = None) -
     """League minutes at one club from a games page: {competition: minutes}.
 
     Matches count when the team link has the club id, or (slug-only links of
-    big clubs' first teams) the team name equals the club name. None when the
+    big clubs' first teams) the team name equals the club name. Callers pass
+    club_name only for first-team career rows: a B team ("FC Porto" with
+    squad B) has the same name as its first team, so matching it by name
+    would add the first team's minutes (target.club_name_for_lookup). None when the
     page has no per-match rows or the editions cannot be matched to the
     summary (the caller then falls back to the summary)."""
     rows = [r for r in parse_player_games_matches(html) if r["played"]]
