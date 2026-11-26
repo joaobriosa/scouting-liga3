@@ -18,7 +18,8 @@ whatever the club, with no request.
 
 Writes the section "Destinos 2026/27 (resultado parcial)" at the end of
 reports/ranking_2025_26.md (replacing it if present; rank_season.py keeps
-it when it rewrites the ranking) and reports/figures/e_step_up_by_decile_2026_27.png.
+it when it rewrites the ranking); make_figures.py draws the decile chart from the
+parquet written here.
 """
 
 from __future__ import annotations
@@ -38,7 +39,6 @@ from scouting.report import DESTINATIONS_SECTION, write_section
 from scouting.target import load_opta, opta_rating
 
 sys.path.insert(0, str(config.PROJECT_ROOT / "scripts"))
-from make_figures import FOCUS, MUTED, bars, figure, save  # noqa: E402
 from rank_season import NEXT_SEASON, NEXT_SEASON_ID, PT_EDITIONS_NEXT, RANK_SEASON, ranked, train_final  # noqa: E402
 from train_cv import logit, md  # noqa: E402
 
@@ -267,14 +267,6 @@ def main(argv=None) -> int:
     write_section(REPORT, "\n".join(lines), SECTION)
     print("\n".join(lines))
 
-    fig, ax = figure("The top decile stands out",
-                     f"Share of 2025/26 Liga 3 players already at a level >= Liga Portugal 2\n"
-                     f"at another club in {NEXT_SEASON}, by score decile (partial result)")
-    bars(ax, [str(i) for i in range(1, 11)], dec["% subiu"].to_numpy() / 100, [MUTED] * 9 + [FOCUS])
-    for t in ax.texts:
-        t.set_fontsize(17)
-    ax.set_xlabel("Score decile (10 = highest)", fontsize=20)
-    save(fig, "e_step_up_by_decile_2026_27.png")
     d.drop(columns="l3_teams").to_parquet(config.PROCESSED_DIR / "destinations_2026_27.parquet", index=False)
     return 0
 
